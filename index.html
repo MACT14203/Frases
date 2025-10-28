@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no, viewport-fit=cover" />
+  <title>Frases del Día</title>
+  <meta name="theme-color" content="#0b0d12">
+  <link rel="manifest" href="manifest.json">
+  <link rel="icon" href="icons/icon-192.png" sizes="192x192">
+  <style>
+    :root{ --bg:#0b0d12; --card:#161a22; --card-ink:#eef2ff; --accent:#22c55e; --ink:#e5e7eb; --muted:#9aa3b2; --shadow:0 14px 40px rgba(0,0,0,.45); --gap:14px; --radius:22px; }
+    *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+    html,body{height:100%;overflow:hidden}
+    body{ margin:0; font-family:ui-sans-serif, system-ui, -apple-system, Segoe UI, Roboto, Inter, 'Helvetica Neue', Arial; background:radial-gradient(1200px 1200px at 100% 0%, #121623, #0b0d12); color:var(--ink); touch-action:manipulation; -webkit-user-select:none; user-select:none;}
+    .app{height:100%; display:grid; grid-template-rows:auto 1fr auto;}
+    header{display:flex; align-items:center; justify-content:space-between; padding:16px 18px}
+    header h1{margin:0;font-size:20px;letter-spacing:.4px;color:#c7d2fe}
+    .settings{display:flex; align-items:center; gap:10px}
+    .pill{background:#0f1320; border:1px solid #1f2937; color:var(--ink); padding:8px 12px; border-radius:999px; font-size:14px; cursor:pointer; box-shadow:var(--shadow)}
+    select.pill{appearance:none; padding-right:36px; background-image:url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 24 24" fill="white"><path d="M7 10l5 5 5-5z"/></svg>'); background-repeat:no-repeat; background-position:right 10px center}
+    .grid{height:100%; display:grid; grid-template-columns:repeat(3, 1fr); grid-template-rows:repeat(2, 1fr); gap:var(--gap); padding:0 18px 18px}
+    @media (max-width:700px){ .grid{ grid-template-columns:repeat(2, 1fr); grid-template-rows:repeat(3, 1fr);} }
+    .card{position:relative; background:linear-gradient(180deg, #1a2030, #121826); border:1px solid #1f2937; border-radius:var(--radius); box-shadow:var(--shadow); display:flex; flex-direction:column; align-items:center; justify-content:center; gap:10px; text-align:center; padding:12px; cursor:pointer; transition:transform .06s ease, opacity .2s ease; outline:none}
+    .card:active{ transform:scale(.98) }
+    .card.hidden{opacity:0; pointer-events:none;}
+    .emoji{font-size:46px; line-height:1}
+    .label{font-size:18px; font-weight:700; color:var(--card-ink); letter-spacing:.3px}
+    .hint{position:absolute; bottom:10px; font-size:11px; color:var(--muted)}
+    .card.completed{filter:saturate(.35) brightness(.8)}
+    .card .check{position:absolute; inset:0; display:flex; align-items:center; justify-content:center; pointer-events:none; opacity:0; transition:opacity .2s}
+    .card.completed .check{opacity:1}
+    .check .mark{width:68px; height:68px; border-radius:999px; background:var(--accent); display:grid; place-items:center; box-shadow:0 10px 30px rgba(34,197,94,.55), inset 0 -10px 18px rgba(0,0,0,.25)}
+    .check .mark svg{width:38px; height:38px; fill:white}
+    footer{display:flex; align-items:center; justify-content:space-between; padding:12px 18px 16px; font-size:13px; color:var(--muted)}
+    .btn{border:none; background:#0f1320; color:#e5e7eb; padding:10px 14px; border-radius:12px; cursor:pointer; border:1px solid #1f2937}
+    .overlay{position:fixed; inset:0; display:none; align-items:center; justify-content:center; background:rgba(0,0,0,.55); z-index:20}
+    .overlay.show{display:flex}
+    .final{width:min(560px, 88vw); border-radius:28px; background:#101524; padding:30px; text-align:center; border:1px solid #1f2937; box-shadow:var(--shadow)}
+    .final .big{font-size:80px; line-height:1.1; margin-bottom:10px}
+    .final h2{margin:0 0 6px 0; color:#d1fae5}
+    .final p{margin:0; color:#cfd7e6}
+    #confetti{position:fixed; inset:0; pointer-events:none; z-index:15}
+  </style>
+</head>
+<body>
+  <div class="app" id="app">
+    <header>
+      <h1>Frases del Día</h1>
+      <div class="settings">
+        <select id="voiceSelect" class="pill" aria-label="Voz en español"></select>
+        <button class="pill" id="resetBtn" title="Reiniciar">Reiniciar</button>
+      </div>
+    </header>
+    <main class="grid" id="grid" aria-live="polite" aria-label="Lista de frases"></main>
+    <footer>
+      <span id="progressText">0/6 completadas • Mantén presionado para marcar ✓</span>
+      <span id="hint">Toca para escuchar</span>
+    </footer>
+  </div>
+  <canvas id="confetti"></canvas>
+  <div class="overlay" id="overlay">
+    <div class="final">
+      <div class="big">😊</div>
+      <h2>¡Excelente! Terminaste tus frases</h2>
+      <p>Puedes reiniciar cuando quieras.</p>
+      <div style="margin-top:16px"><button class="btn" id="againBtn">Usar de nuevo</button></div>
+    </div>
+  </div>
+
+  <script>
+    // Registrar Service Worker
+    if ("serviceWorker" in navigator) {
+      window.addEventListener("load", () => {
+        navigator.serviceWorker.register("./service-worker.js").catch(console.error);
+      });
+    }
+
+    (function(){
+      const PHRASES = [
+        { text: 'Buenos días', emoji: '🌞' },
+        { text: 'Gracias', emoji: '🙏' },
+        { text: 'Descanso', emoji: '💤' },
+        { text: 'Necesito ayuda', emoji: '🆘' },
+        { text: 'Necesito break', emoji: '☕️' },
+        { text: 'Despedida', emoji: '👋' }
+      ];
+
+      const byId = id => document.getElementById(id);
+      const grid = byId('grid');
+      const progressText = byId('progressText');
+      const overlay = byId('overlay');
+      const againBtn = byId('againBtn');
+      const resetBtn = byId('resetBtn');
+      const voiceSelect = byId('voiceSelect');
+
+      let completedCount = 0;
+      let esVoices = [];
+
+      function renderCards(){
+        grid.innerHTML = '';
+        completedCount = 0;
+        PHRASES.forEach((p, idx)=>{
+          const card = document.createElement('button');
+          card.className = 'card';
+          card.setAttribute('data-index', idx);
+          card.setAttribute('aria-pressed','false');
+          card.innerHTML = `
+            <div class="emoji">${p.emoji}</div>
+            <div class="label">${p.text}</div>
+            <div class="hint">Mantén presionado para ✓</div>
+            <div class="check"><div class="mark" aria-hidden="true">
+              <svg viewBox="0 0 24 24"><path d="M9 16.2l-3.5-3.5-1.4 1.4L9 19 20.3 7.7l-1.4-1.4z"/></svg>
+            </div></div>`;
+          attachPressHandlers(card, p.text);
+          grid.appendChild(card);
+        });
+        updateProgress();
+      }
+
+      function loadVoices(){
+        if (!('speechSynthesis' in window)) return;
+        const all = window.speechSynthesis.getVoices();
+        esVoices = all.filter(v => (v.lang || '').toLowerCase().startsWith('es'));
+        voiceSelect.innerHTML = '';
+        if (!esVoices.length){
+          const opt = document.createElement('option'); opt.textContent = 'Voz en español no disponible'; opt.value = ''; voiceSelect.appendChild(opt); return;
+        }
+        esVoices.forEach((v,i)=>{
+          const opt = document.createElement('option'); opt.value = i; opt.textContent = `${v.name} — ${v.lang}`; voiceSelect.appendChild(opt);
+        });
+        const preferred = ['es-PR','es-MX','es-ES','es-US','es-419'];
+        let pick = 0;
+        for (const code of preferred){
+          const found = esVoices.findIndex(v => (v.lang||'').toLowerCase() === code.toLowerCase());
+          if (found !== -1){ pick = found; break; }
+        }
+        voiceSelect.value = String(pick);
+      }
+      if (window.speechSynthesis){
+        window.speechSynthesis.onvoiceschanged = loadVoices;
+        setTimeout(loadVoices, 250);
+      }
+
+      function speak(text){
+        if (!('speechSynthesis' in window)) return;
+        try{ window.speechSynthesis.cancel(); }catch(e){}
+        const u = new SpeechSynthesisUtterance(text);
+        const idx = parseInt(voiceSelect.value, 10);
+        if (!Number.isNaN(idx) && esVoices[idx]){ u.voice = esVoices[idx]; u.lang = esVoices[idx].lang; }
+        else { u.lang = 'es-ES'; }
+        u.rate = 1; u.pitch = 1;
+        window.speechSynthesis.speak(u);
+      }
+
+      function attachPressHandlers(card, phrase){
+        let pressTimer = null; let longFired = false;
+        const start = (e)=>{ longFired = false; clearTimeout(pressTimer); pressTimer = setTimeout(()=>{ longFired = true; toggleComplete(card); }, 550); };
+        const cancel = ()=>{ clearTimeout(pressTimer); };
+        const end = (e)=>{ clearTimeout(pressTimer); if (!longFired){ speak(phrase); } };
+        card.addEventListener('mousedown', start);
+        card.addEventListener('mouseleave', cancel);
+        card.addEventListener('mouseup', end);
+        card.addEventListener('touchstart', (e)=>{ e.preventDefault(); start(); }, {passive:false});
+        card.addEventListener('touchend', (e)=>{ e.preventDefault(); end(); }, {passive:false});
+        card.addEventListener('touchcancel', (e)=>{ e.preventDefault(); cancel(); }, {passive:false});
+      }
+
+      function toggleComplete(card){
+        const wasCompleted = card.classList.contains('completed');
+        card.classList.toggle('completed');
+        card.setAttribute('aria-pressed', String(!wasCompleted));
+        if (!wasCompleted){ card.classList.add('hidden'); completedCount++; }
+        else { card.classList.remove('hidden'); completedCount--; }
+        updateProgress();
+      }
+
+      function updateProgress(){
+        const total = PHRASES.length;
+        if (completedCount < 0) completedCount = 0;
+        progressText.textContent = `${completedCount}/${total} completadas • Mantén presionado para marcar ✓`;
+        if (completedCount === total){ celebrate(); }
+      }
+
+      // Confeti
+      const canvas = document.getElementById('confetti');
+      const ctx = canvas.getContext('2d');
+      let confetti = []; let animId = null; let running = false;
+      function resize(){ canvas.width = innerWidth; canvas.height = innerHeight; }
+      addEventListener('resize', resize, {passive:true}); resize();
+      function makeConfetti(n=160){
+        confetti = Array.from({length:n}, ()=>({ x: Math.random()*canvas.width, y: -20 - Math.random()*canvas.height, s: 2 + Math.random()*4, r: Math.random()*Math.PI*2, v: 1 + Math.random()*3, w: (Math.random()-.5)*0.2 }));
+      }
+      function step(){
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        for (const p of confetti){ p.y += p.v; p.r += p.w; if (p.y > canvas.height+20){ p.y = -10; p.x = Math.random()*canvas.width; } drawRectPiece(p); }
+        animId = requestAnimationFrame(step);
+      }
+      function drawRectPiece(p){ ctx.save(); ctx.translate(p.x,p.y); ctx.rotate(p.r); const w = 6 + p.s*1.2, h = 10 + p.s*2; const hue = (p.y / canvas.height) * 360; ctx.fillStyle = `hsl(${hue}, 90%, 60%)`; ctx.fillRect(-w/2, -h/2, w, h); ctx.restore(); }
+      function startConfetti(){ if (running) return; running = true; makeConfetti(); step(); setTimeout(()=>{ stopConfetti(); }, 2700); }
+      function stopConfetti(){ if (!running) return; running=false; cancelAnimationFrame(animId); ctx.clearRect(0,0,canvas.width,canvas.height); }
+      function celebrate(){ startConfetti(); overlay.classList.add('show'); }
+
+      againBtn.addEventListener('click', ()=>{ overlay.classList.remove('show'); renderCards(); });
+      resetBtn.addEventListener('click', ()=>{ overlay.classList.remove('show'); renderCards(); });
+
+      renderCards();
+    })();
+  </script>
+</body>
+</html>
